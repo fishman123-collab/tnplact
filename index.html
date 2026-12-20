@@ -145,9 +145,12 @@
             <div class="menu-content" id="staff-sense" style="display:none;">
                 <label>開放月份：</label><input type="month" id="sense_m">
                 <label>預覽時間：</label><input type="datetime-local" id="sense_prev">
-                <label>第一階段 (限3班)：</label><input type="datetime-local" id="sense_p1">
-                <label>第二階段 (累計限6班)：</label><input type="datetime-local" id="sense_p2">
-                <label>第三階段 (無限制)：</label><input type="datetime-local" id="sense_p3">
+                <label>第一階段開放時間：</label><input type="datetime-local" id="sense_p1">
+                <label>第一階段限填班數 (可設 0)：</label><input type="number" id="sense_p1_limit" min="0" step="1" inputmode="numeric" oninput="updateSenseLimitPreview()" placeholder="預設 3">
+                <label>第二階段開放時間：</label><input type="datetime-local" id="sense_p2">
+                <label>第二階段可再填班數 (可設 0)：</label><input type="number" id="sense_p2_limit" min="0" step="1" inputmode="numeric" oninput="updateSenseLimitPreview()" placeholder="預設 3">
+                <div id="senseLimitPreview" style="font-size:13px; color:#e83e8c; font-weight:bold; margin:-10px 0 12px 0;">（系統自動計算：第二階段累計限填 - 班）</div>
+                <label>第三階段開放時間 (無限制)：</label><input type="datetime-local" id="sense_p3">
                 
                 <hr style="border-top:1px dashed #ccc; margin:15px 0;">
                 <h4 style="color:#e83e8c; margin-top:0;">🛑 停班與休館設定</h4>
@@ -204,8 +207,8 @@
                 <li>入區請務必<b>「穿著襪子」</b>，以維護環境衛生。</li>
                 <li>為感謝您的辛勞，<b>星期六、日</b>值班之時數，將以 <b>1.5 倍</b> 計算！</li>
                 <li><b>週二至週五 第四段班 增加0.5小時</b> 計算！</li>
-                 <li>第一階段排班，每人限填 3個班</li>
-                <li>第二階段排班，每人再填 3個班</li>
+                <li id="senseBannerP1">第一階段排班，限額讀取中...</li>
+                <li id="senseBannerP2">第二階段排班，限額讀取中...</li>
                 
             </ul>
         </div>
@@ -816,6 +819,7 @@
         .then(res => res.json())
         .then(data => {
             if (data.status === "success") {
+                if (data.senseLimits) updateSenseAlertBanner(data.senseLimits);
                 globalActivitiesCache = data.data; // <--- 【新增】儲存至快取
                 renderActivities(globalActivitiesCache); // <--- 【修改】傳遞參數
             }
@@ -1312,6 +1316,9 @@
                 document.getElementById('train_p3').value = d['train_p3'] || '';
                 document.getElementById('train_p4').value = d['train_p4'] || '';
                 document.getElementById('sense_p3').value = d['sense_p3'] || '';
+                document.getElementById('sense_p1_limit').value = (d['sense_p1_limit'] !== undefined && d['sense_p1_limit'] !== null && d['sense_p1_limit'] !== '') ? d['sense_p1_limit'] : 3;
+                document.getElementById('sense_p2_limit').value = (d['sense_p2_limit'] !== undefined && d['sense_p2_limit'] !== null && d['sense_p2_limit'] !== '') ? d['sense_p2_limit'] : 3;
+                updateSenseLimitPreview();
                 
                 globalSenseClosedSettings = d.senseClosedSettings || [];
                 renderSenseClosedList();
@@ -1336,11 +1343,19 @@
             payload.frog_p1 = document.getElementById('frog_p1').value;
             payload.frog_p2 = document.getElementById('frog_p2').value;
         } else if (saveType === 'sense') {
+            const p1LimStr = document.getElementById('sense_p1_limit').value.trim();
+            const p2LimStr = document.getElementById('sense_p2_limit').value.trim();
+            if (!/^\d+$/.test(p1LimStr) || !/^\d+$/.test(p2LimStr)) {
+                alert("⚠️ 五感第一、二階段限填班數必須為大於或等於 0 的整數！");
+                return;
+            }
             payload.sense_m = document.getElementById('sense_m').value;
             payload.sense_prev = document.getElementById('sense_prev').value;
             payload.sense_p1 = document.getElementById('sense_p1').value;
             payload.sense_p2 = document.getElementById('sense_p2').value;
             payload.sense_p3 = document.getElementById('sense_p3').value;
+            payload.sense_p1_limit = parseInt(p1LimStr, 10);
+            payload.sense_p2_limit = parseInt(p2LimStr, 10);
             payload.senseClosedSettings = globalSenseClosedSettings;
         } else if (saveType === 'maker_train') {
             payload.maker_m = document.getElementById('maker_m').value;
@@ -1377,6 +1392,35 @@
             msg.style.color = "red"; msg.innerText = "連線失敗。"; 
             alert("⚠️ 網路連線失敗，儲存未完成。");
         });
+    }
+
+    function updateSenseLimitPreview() {
+        const p1El = document.getElementById('sense_p1_limit');
+        const p2El = document.getElementById('sense_p2_limit');
+        const preview = document.getElementById('senseLimitPreview');
+        if (!p1El || !p2El || !preview) return;
+        const p1Raw = p1El.value.trim();
+        const p2Raw = p2El.value.trim();
+        if (/^\d+$/.test(p1Raw) && /^\d+$/.test(p2Raw)) {
+            const p1 = parseInt(p1Raw, 10);
+            const p2 = parseInt(p2Raw, 10);
+            preview.style.color = '#e83e8c';
+            preview.innerText = `（系統自動計算：第二階段累計限填 ${p1 + p2} 班）`;
+        } else {
+            preview.style.color = '#dc3545';
+            preview.innerText = '（請輸入大於或等於 0 的整數）';
+        }
+    }
+
+    function updateSenseAlertBanner(limits) {
+        const p1Li = document.getElementById('senseBannerP1');
+        const p2Li = document.getElementById('senseBannerP2');
+        if (!p1Li || !p2Li || !limits) return;
+        const p1 = (typeof limits.p1Limit === 'number') ? limits.p1Limit : 3;
+        const p2 = (typeof limits.p2Limit === 'number') ? limits.p2Limit : 3;
+        const total = (typeof limits.p2TotalLimit === 'number') ? limits.p2TotalLimit : (p1 + p2);
+        p1Li.innerText = `第一階段排班，每人限填 ${p1} 個班`;
+        p2Li.innerText = `第二階段排班，每人再填 ${p2} 個班（累計限填 ${total} 個班）`;
     }
 
     function renderSenseClosedList() {
