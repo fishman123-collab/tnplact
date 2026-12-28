@@ -729,6 +729,20 @@
                             </div>`;
                         }
                     });
+                    if (item.siblingPending && Array.isArray(item.fullDaySlots) && item.fullDaySlots.length > 0) {
+                        slotsHtml += `<div style="font-size: 13px; color: #e65100; margin: 10px 0 6px 0; font-weight:bold;">⚡ 或一次全天認領（同時接手上午＋下午兩班）：</div>`;
+                        item.fullDaySlots.forEach(f => {
+                            const fdDate = formatDateWithWeekday(f.d);
+                            slotsHtml += `
+                            <div style="border: 1px solid #ffb74d; border-radius: 8px; padding: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; background: #fff3e0;">
+                                <div>
+                                    <span style="background: #e65100; color: white; padding: 2px 6px; border-radius: 5px; font-size: 12px; margin-right: 8px;">${f.type}・全天</span>
+                                    <span style="font-weight: bold; color: #bf360c; font-size: 14px;">${fdDate} ${f.fullTime}</span>
+                                </div>
+                                <button class="btn-sm" style="background: #e65100; color: white; border: none; border-radius: 5px; padding: 6px 12px; cursor: pointer; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" onclick="submitMakerFullDayClaim(${item.rowId}, ${item.siblingRowId}, '${f.d}', '${f.myTime}', '${f.siblingTime}', '${item.device}', '${f.fullTime}')">⚡ 全天認領</button>
+                            </div>`;
+                        });
+                    }
                 }
             } else {
                 // 已認領/總班表區：顯示確定的時段與志工
@@ -760,6 +774,18 @@
                 deadlineHtml = `⏳ <b style="color: #dc3545;">最晚回覆：${formatDateWithWeekday(item.deadline)}</b>`;
             }
 
+            let groupBannerHtml = '';
+            if (item.groupId) {
+                const sibStatusText = item.siblingVol
+                    ? `✅ 另一半已由 <b>${item.siblingVol}</b> 認領（${formatDateWithWeekday(item.siblingDate)}），已自動鎖定同一天`
+                    : (item.siblingPending ? `⏳ 另一半尚待認領（可單領半日，或點擊下方「⚡ 全天認領」一次接兩班）` : '');
+                groupBannerHtml = `
+                <div style="background: #e3f2fd; border: 1px solid #90caf9; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; color: #0d47a1; margin-bottom: 10px; line-height: 1.5;">
+                    <b>🔗 全日預約【${item.sessionTag || ''}】｜${item.crossPref || '允許拆單'}</b>
+                    ${sibStatusText ? `<div style="margin-top: 2px; color: ${item.siblingVol ? '#2e7d32' : '#e65100'};">${sibStatusText}</div>` : ''}
+                </div>`;
+            }
+
             const card = document.createElement('div');
             card.style = `border: 1px solid #e0e0e0; border-radius: 12px; padding: 15px; margin-bottom: 15px; background: #fff; box-shadow: 0 4px 6px rgba(0,0,0,0.05);`;
             
@@ -771,6 +797,7 @@
                 <div style="text-align: center; margin-bottom: 12px;">
                     <span style="background: #198754; color: white; padding: 4px 12px; border-radius: 5px; font-size: 13px; font-weight: bold;">${item.volReq || '未註明需求'}</span>
                 </div>
+                ${groupBannerHtml}
                 <h4 style="margin: 0 0 12px 0; color: #333; font-size: 17px; text-align: center;">✂️ ${item.device}</h4>
                 
                 <div style="background: #f8f9fa; padding: 12px; border-radius: 8px; font-size: 14px; color: #555; line-height: 1.8; margin-bottom: 15px; border: 1px solid #eee;">
@@ -809,6 +836,43 @@
                 } 
                 else { alert("⚠️ 認領失敗：\n" + data.message); fetchMakerMatches(); }
             }).catch(err => { hideLoading(); alert("連線逾時。"); });
+        }
+    }
+
+    function submitMakerFullDayClaim(rowId, siblingRowId, selDate, myTime, siblingTime, device, fullTime) {
+        const lineId = sessionStorage.getItem("volLineId");
+        const name = sessionStorage.getItem("volName");
+        const role = sessionStorage.getItem("userRole");
+        if (role === "staff") {
+            alert("館員強制排班請分別點選上方上午／下午半日按鈕指定志工。");
+            return;
+        }
+        if (confirm(`全天認領確認：\n\n您確定要一次認領「上午＋下午」共 2 班嗎？\n\n📌 設備：${device}\n📅 日期：${selDate}\n🕒 時段：${fullTime}`)) {
+            showLoading();
+            fetch(GAS_URL, {
+                method: 'POST',
+                body: JSON.stringify({
+                    action: "claimMakerTask",
+                    lineId: lineId,
+                    name: name,
+                    rowId: rowId,
+                    selDate: selDate,
+                    selTime: myTime,
+                    claimFullDay: true,
+                    siblingRowId: siblingRowId,
+                    siblingTime: siblingTime
+                })
+            })
+            .then(res => res.json()).then(data => {
+                hideLoading();
+                if (data.status === "success") {
+                    alert(data.message || "✅ 全天認領成功！");
+                    fetchMakerMatches();
+                } else {
+                    alert("⚠️ 認領失敗：\n" + data.message);
+                    fetchMakerMatches();
+                }
+            }).catch(() => { hideLoading(); alert("連線逾時。"); });
         }
     }
 
